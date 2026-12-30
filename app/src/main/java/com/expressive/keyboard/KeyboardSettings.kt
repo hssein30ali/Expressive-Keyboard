@@ -414,6 +414,10 @@ data class KeyboardSettings(
     /** Свои раскладки языков: JSON { "код языка": [["клавиша", …], …] }. */
     val langLayouts: String = "",
     val translateTarget: String = "en",
+    /** Режим переводчика: AUTO (онлайн + офлайн фолбэк), ONLINE (только сеть), OFFLINE (ML Kit на устройстве). */
+    val translateMode: String = "AUTO",
+    /** Если в поле выделен текст, кнопка переводчика сразу переводит и заменяет его на месте. */
+    val translateAutoReplace: Boolean = true,
     // --- панель инструментов ---
     val toolbarOrder: String = "",
     val toolbarHidden: String = "",
@@ -833,6 +837,8 @@ object KeyboardPrefs {
             landscapeScale = p.getFloat("landscape_scale", 1f).coerceIn(0.7f, 1.8f),
             langLayouts = p.getString("lang_layouts", "") ?: "",
             translateTarget = p.getString("translate_target", "en") ?: "en",
+            translateMode = p.getString("translate_mode", "AUTO")?.takeIf { it in setOf("AUTO", "ONLINE", "OFFLINE") } ?: "AUTO",
+            translateAutoReplace = p.getBoolean("translate_auto_replace", true),
             toolbarOrder = p.getString("toolbar_order", "") ?: "",
             toolbarHidden = p.getString("toolbar_hidden", "") ?: "",
             userLayouts = p.getString("user_layouts", "") ?: "",

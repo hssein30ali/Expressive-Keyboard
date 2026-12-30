@@ -1179,7 +1179,7 @@ internal fun KeyboardScreen(
             CompositionLocalProvider(LocalGlassMerge provides merge) {
                 Box(Modifier.fillMaxWidth().height(bodyHeight)) {
                     val bodyPanel = when (panel) {
-                        ActivePanel.EMOJI, ActivePanel.GIF, ActivePanel.CLIPBOARD, ActivePanel.VOICE, ActivePanel.PLUGINS -> panel
+                        ActivePanel.EMOJI, ActivePanel.GIF, ActivePanel.CLIPBOARD, ActivePanel.TEXT_EDIT, ActivePanel.VOICE, ActivePanel.PLUGINS -> panel
                         else -> ActivePanel.KEYBOARD
                     }
                     val targetBody = if (bodyPanel == ActivePanel.KEYBOARD) {
@@ -1365,6 +1365,7 @@ private fun PanelBody(
     val isPanel = target.panel == ActivePanel.EMOJI ||
         target.panel == ActivePanel.GIF ||
         target.panel == ActivePanel.CLIPBOARD ||
+        target.panel == ActivePanel.TEXT_EDIT ||
         target.panel == ActivePanel.VOICE ||
         target.panel == ActivePanel.PLUGINS
     if (isPanel) {
@@ -1383,6 +1384,7 @@ private fun PanelBody(
                 ActivePanel.EMOJI -> EmojiPanel(state.emojiRecents, actions, settings, palette, font)
                 ActivePanel.GIF -> GifPanel(state, actions, settings, palette, font)
                 ActivePanel.CLIPBOARD -> ClipboardPanel(state, actions, settings, palette, font)
+                ActivePanel.TEXT_EDIT -> TextEditPanel(state, actions, settings, palette, font)
                 ActivePanel.VOICE -> VoicePanel(state, actions, voice, palette, font, spec)
                 ActivePanel.PLUGINS -> PluginsPanel(state, actions, palette, font)
                 else -> Unit

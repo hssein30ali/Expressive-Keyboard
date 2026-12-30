@@ -2648,6 +2648,7 @@ object Toolbar {
         for (b in ScriptHost.buttons) if (b.toolbar) add(ToolDef("btn:${b.pluginId}:${b.id}", tr(b.title), null, null, b.icon))
         add(ToolDef("kumo_fix", tr("Кумо: Исправить текст"), "kumo_fix", Icons.Rounded.AutoFixHigh, null))
         add(ToolDef("translate", tr("Переводчик"), "translate", Icons.Rounded.Translate, null))
+        add(ToolDef("text_edit", "Text Editing", "text_edit", Icons.Rounded.OpenWith, null))
         add(ToolDef("ai_fix", tr("Исправить текст"), "ai_fix", Icons.Rounded.AutoFixHigh, null))
         add(ToolDef("gif", "GIF", "gif", Icons.Rounded.GifBox, null))
         add(ToolDef("clipboard", tr("Буфер обмена"), "clipboard", Icons.Rounded.ContentPaste, null))
@@ -2747,6 +2748,7 @@ internal fun ToolbarPill(state: KeyboardState, actions: KeyboardActions, setting
             id == "plugins" -> actions.togglePanel(ActivePanel.PLUGINS)
             id == "kumo_fix" -> actions.aiFix()
             id == "translate" -> actions.togglePanel(ActivePanel.TRANSLATE)
+            id == "text_edit" -> actions.togglePanel(ActivePanel.TEXT_EDIT)
             id == "ai_fix" -> actions.togglePanel(ActivePanel.AI_WRITE)
             id == "gif" -> actions.togglePanel(ActivePanel.GIF)
             id == "clipboard" -> {
@@ -2895,7 +2897,8 @@ internal fun ToolbarPill(state: KeyboardState, actions: KeyboardActions, setting
                 val selected = when (id) {
                     "plugins" -> state.panel == ActivePanel.PLUGINS
                     "kumo_fix" -> state.aiBusy
-                    "translate" -> state.panel == ActivePanel.TRANSLATE
+                    "translate" -> state.panel == ActivePanel.TRANSLATE || state.translateSelectionBusy
+                    "text_edit" -> state.panel == ActivePanel.TEXT_EDIT
                     "ai_fix" -> state.panel == ActivePanel.AI_WRITE || state.panel == ActivePanel.AI_PROMPT
                     "gif" -> state.panel == ActivePanel.GIF || state.panel == ActivePanel.GIF_SEARCH
                     "clipboard" -> state.panel == ActivePanel.CLIPBOARD
