@@ -145,7 +145,7 @@ enum class ShiftState { OFF, SINGLE, CAPS_LOCK }
 /** EMOJI_SEARCH / GIF_SEARCH — поиск: клавиатура печатает в строку поиска. */
 /** AI_WRITE — панель «ИИ» над клавиатурой, AI_PROMPT — клавиатура печатает своё указание для ИИ. */
 /** SCRIPT_INPUT — клавиатура печатает в поле ввода мода (kb.prompt и элемент input на панели мода). */
-enum class ActivePanel { KEYBOARD, EMOJI, EMOJI_SEARCH, TRANSLATE, GIF, GIF_SEARCH, CLIPBOARD, VOICE, PLUGINS, AI_WRITE, AI_PROMPT, SCRIPT_INPUT }
+enum class ActivePanel { KEYBOARD, EMOJI, EMOJI_SEARCH, TRANSLATE, TEXT_EDIT, GIF, GIF_SEARCH, CLIPBOARD, VOICE, PLUGINS, AI_WRITE, AI_PROMPT, SCRIPT_INPUT }
 
 @Immutable
 data class KeyModel(
@@ -923,14 +923,29 @@ object Translator {
      * (каскад Google 243 языка → Microsoft Edge Neural MT → clients5 → MyMemory + кэш,
      * стабильно работает в РФ и без VPN), затем прямой фолбэк с телефона.
      */
-    suspend fun translate(text: String, from: String, target: String, hints: List<String> = emptyList()): Result<String> = withContext(Dispatchers.IO) {
+    suspend fun translate(
+        text: String,
+        from: String,
+        target: String,
+        hints: List<String> = emptyList(),
+        mode: String = "AUTO",
+        onStatus: ((String) -> Unit)? = null
+    ): Result<String> = withContext(Dispatchers.IO) {
         val clean = text.trim()
         if (clean.isEmpty()) return@withContext Result.success("")
+        if (mode == "OFFLINE") {
+            return@withContext OfflineTranslator.translate(clean, from, target, hints, onStatus)
+        }
         // "en-GB" и другие разновидности английского: сервис переводит на английский, а написание правим сами
         val to = serviceCode(target)
         val src = if (from == "auto") guessSource(clean, to, hints) else serviceCode(from)
         var last: Throwable? = null
-        for ((attempt, limit) in listOf(::viaExpressiveEdge to 4500, ::viaGtx to 4500, ::viaDictExt to 1500, ::viaMyMemory to 450)) {
+        val providers = if (BuildConfig.CLOUD_AUTH_BLOB.isNotEmpty()) {
+            listOf(::viaExpressiveEdge to 4500, ::viaGtx to 4500, ::viaDictExt to 1500, ::viaMyMemory to 450)
+        } else {
+            listOf(::viaGtx to 4500, ::viaDictExt to 1500, ::viaMyMemory to 450, ::viaExpressiveEdge to 4500)
+        }
+        for ((attempt, limit) in providers) {
             // длинное сообщение режем по абзацам и предложениям: у запасных адресов лимит в сотни символов
             val r = runCatching {
                 splitText(clean, limit).joinToString("") { piece ->
@@ -941,6 +956,10 @@ object Translator {
             val out = r.getOrNull()?.trim()
             if (!out.isNullOrEmpty()) return@withContext Result.success(EnglishVariants.apply(out, target))
             last = r.exceptionOrNull() ?: last
+        }
+        if (mode == "AUTO") {
+            val offline = OfflineTranslator.translate(clean, from, target, hints, onStatus)
+            if (offline.isSuccess) return@withContext offline
         }
         Result.failure(last ?: java.io.IOException("empty translation"))
     }

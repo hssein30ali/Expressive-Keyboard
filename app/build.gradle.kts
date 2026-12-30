@@ -319,6 +319,8 @@ dependencies {
 
     // исправление текста Gemini Nano прямо на телефоне (через AICore, без ключа и интернета)
     implementation("com.google.mlkit:genai-proofreading:1.0.0-beta1")
+    // офлайн-перевод текста прямо на устройстве (Google ML Kit Translate)
+    implementation("com.google.mlkit:translate:17.0.3")
     // исправление текста с помощью Claude (ключ API пользователя)
     implementation("com.anthropic:anthropic-java:2.34.0")
 

@@ -173,6 +173,9 @@ class KeyboardState {
     var translatorCursor by mutableIntStateOf(0)
     var translatorResult by mutableStateOf("")
     var translatorLoading by mutableStateOf(false)
+    var translatorStatus by mutableStateOf("")
+    var translateSelectionBusy by mutableStateOf(false)
+    var translateUndoAvailable by mutableStateOf(false)
     var emojiQuery by mutableStateOf("")
     /** Подсказки автозаполнения (пароли, логины из Google Паролей и т. п.) — готовые View от системы. */
     var inlineSuggestions by mutableStateOf<List<View>>(emptyList())
@@ -248,6 +251,10 @@ interface KeyboardActions {
     fun hideKeyboard()
     fun clearClipboard()
     fun insertTranslation()
+    /** Мгновенно перевести выделенный в поле текст (или открыть панель переводчика, если ничего не выделено). */
+    fun translateSelection() {}
+    /** Отменить последний мгновенный перевод выделенного текста. */
+    fun undoTranslation() {}
     /** Поставить курсор в тексте переводчика (тап по слову) и обновить подсказки. */
     fun setTranslatorCursor(pos: Int) {}
     fun commitSymbol(text: String)
@@ -344,6 +351,8 @@ internal class SafeActions(private val a: KeyboardActions, private val onError: 
     override fun hideKeyboard() = guard { a.hideKeyboard() }
     override fun clearClipboard() = guard { a.clearClipboard() }
     override fun insertTranslation() = guard { a.insertTranslation() }
+    override fun translateSelection() = guard { a.translateSelection() }
+    override fun undoTranslation() = guard { a.undoTranslation() }
     override fun setTranslatorCursor(pos: Int) = guard { a.setTranslatorCursor(pos) }
     override fun commitSymbol(text: String) = guard { a.commitSymbol(text) }
     override fun runPluginAction(pluginId: String, index: Int) = guard { a.runPluginAction(pluginId, index) }

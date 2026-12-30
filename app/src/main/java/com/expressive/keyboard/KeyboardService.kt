@@ -3493,7 +3493,17 @@ class ComposeKeyboardService : InputMethodService(),
             stopAllVoice()
         }
         val old = kb.panel
+        if (panel == ActivePanel.TRANSLATE && old != ActivePanel.TRANSLATE && settings.translateAutoReplace) {
+            val selected = runCatching { currentInputConnection?.getSelectedText(0)?.toString() }.getOrNull()
+            if (!selected.isNullOrBlank()) {
+                translateSelection()
+                return
+            }
+        }
         val next = if (old == panel) ActivePanel.KEYBOARD else panel
+        if (old == ActivePanel.TEXT_EDIT && next != ActivePanel.TEXT_EDIT) {
+            kb.selectMode = false
+        }
         clipboardPanelRetryJob?.cancel()
         if (old == ActivePanel.VOICE && next != ActivePanel.VOICE) {
             if (panel == ActivePanel.VOICE && whisperRecorder.isRecording) {
@@ -4359,6 +4369,14 @@ class ComposeKeyboardService : InputMethodService(),
             deleteBackward()
             return
         }
+        if (id == "undo" && kb.translateUndoAvailable && lastTranslateOutput != null) {
+            val out = lastTranslateOutput!!
+            val before = runCatching { ic.getTextBeforeCursor(out.length, 0)?.toString() }.getOrNull()
+            if (before == out) {
+                undoTranslation()
+                return
+            }
+        }
         val arrow = when (id) {
             "left" -> KeyEvent.KEYCODE_DPAD_LEFT
             "right" -> KeyEvent.KEYCODE_DPAD_RIGHT
@@ -4487,6 +4505,100 @@ class ComposeKeyboardService : InputMethodService(),
         panelCorrection = null
         commitText("$result ")
         schedulePredictions()
+    }
+
+    private var translateSelectionJob: Job? = null
+    private var lastTranslateOriginal: String? = null
+    private var lastTranslateOutput: String? = null
+
+    override fun translateSelection() {
+        val ic = currentInputConnection ?: return
+        val selected = runCatching { ic.getSelectedText(0)?.toString() }.getOrNull()
+        if (selected.isNullOrBlank()) {
+            if (kb.panel != ActivePanel.TRANSLATE) {
+                togglePanel(ActivePanel.TRANSLATE)
+            } else {
+                Toast.makeText(this, tr("Выделите текст для перевода"), Toast.LENGTH_SHORT).show()
+            }
+            return
+        }
+        if (kb.translateSelectionBusy) return
+        HapticsEngine.keyPress(this, inputView, hapticsSettings(), false)
+        val leadingWs = selected.takeWhile { it.isWhitespace() }
+        val trailingWs = selected.takeLastWhile { it.isWhitespace() }
+        val target = settings.translateTarget
+        val mode = settings.translateMode
+        val hints = (listOf(kb.language.id) + Languages.enabled(settings).map { it.id })
+            .map { it.substringBefore('-') }
+            .distinct()
+        val generation = inputGeneration
+        translateSelectionJob?.cancel()
+        kb.translateSelectionBusy = true
+        translateSelectionJob = serviceScope.launch {
+            try {
+                val res = Translator.translate(
+                    text = selected,
+                    from = "auto",
+                    target = target,
+                    hints = hints,
+                    mode = mode,
+                    onStatus = { msg -> kb.translatorStatus = msg }
+                )
+                if (generation != inputGeneration) return@launch
+                val translated = res.getOrNull()?.trim()
+                if (!translated.isNullOrEmpty()) {
+                    val finalText = leadingWs + translated + trailingWs
+                    val curIc = currentInputConnection ?: return@launch
+                    curIc.beginBatchEdit()
+                    finishComposing(curIc)
+                    curIc.commitText(finalText, 1)
+                    curIc.endBatchEdit()
+                    lastTranslateOriginal = selected
+                    lastTranslateOutput = finalText
+                    kb.translateUndoAvailable = true
+                    expectUnknown()
+                    undo = null
+                    autoSpace = false
+                    lastCommittedWord = ""
+                    schedulePredictions()
+                    HapticsEngine.tick(this@ComposeKeyboardService, inputView, hapticsSettings())
+                } else {
+                    Toast.makeText(
+                        this@ComposeKeyboardService,
+                        if (mode == "OFFLINE") "Offline pack unavailable" else tr("Не удалось перевести — проверьте интернет"),
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
+            } finally {
+                kb.translatorStatus = ""
+                kb.translateSelectionBusy = false
+            }
+        }
+    }
+
+    override fun undoTranslation() {
+        val orig = lastTranslateOriginal ?: return
+        val out = lastTranslateOutput ?: return
+        val ic = currentInputConnection ?: return
+        HapticsEngine.tick(this, inputView, hapticsSettings())
+        val before = runCatching { ic.getTextBeforeCursor(out.length, 0)?.toString() }.getOrNull()
+        if (before == out) {
+            ic.beginBatchEdit()
+            finishComposing(ic)
+            ic.deleteSurroundingText(out.length, 0)
+            ic.commitText(orig, 1)
+            ic.endBatchEdit()
+            lastTranslateOriginal = null
+            lastTranslateOutput = null
+            kb.translateUndoAvailable = false
+            expectUnknown()
+            schedulePredictions()
+        } else {
+            performUndo(ic)
+            lastTranslateOriginal = null
+            lastTranslateOutput = null
+            kb.translateUndoAvailable = false
+        }
     }
 
     override fun setTranslatorCursor(pos: Int) {
@@ -5247,6 +5359,7 @@ class ComposeKeyboardService : InputMethodService(),
             "emoji" -> ActivePanel.EMOJI
             "clipboard" -> ActivePanel.CLIPBOARD
             "translate", "translator" -> ActivePanel.TRANSLATE
+            "text_edit", "edit" -> ActivePanel.TEXT_EDIT
             "gif" -> ActivePanel.GIF
             "voice" -> ActivePanel.VOICE
             "plugins" -> ActivePanel.PLUGINS

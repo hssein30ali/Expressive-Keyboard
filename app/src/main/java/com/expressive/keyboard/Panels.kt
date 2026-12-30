@@ -253,8 +253,10 @@ internal fun TranslatorBar(state: KeyboardState, actions: KeyboardActions, setti
     }
     var pick by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
-    LaunchedEffect(input, target) {
+    val translateMode = settings.translateMode
+    LaunchedEffect(input, target, translateMode) {
         failed = false
+        state.translatorStatus = ""
         if (input.isBlank()) {
             state.translatorResult = ""
             state.translatorLoading = false
@@ -262,19 +264,33 @@ internal fun TranslatorBar(state: KeyboardState, actions: KeyboardActions, setti
         }
         state.translatorResult = ""
         state.translatorLoading = true
-        delay(280L)
+        delay(260L)
         if (state.translatorInput != input) return@LaunchedEffect
-        // Перевод без траты ИИ-квоты: наш edge-шлюз (Google 243 языка + Microsoft Edge MT) → прямой фолбэк + локальные варианты EN
         val hints = (listOf(state.language.id) + Languages.enabled(settings).map { it.id }).map { it.substringBefore('-') }.distinct()
-        var r = Translator.translate(input, "auto", target, hints)
-        if (r.isFailure) {
-            delay(650L)
+        var r = Translator.translate(
+            text = input,
+            from = "auto",
+            target = target,
+            hints = hints,
+            mode = translateMode,
+            onStatus = { msg -> state.translatorStatus = msg }
+        )
+        if (r.isFailure && translateMode != "OFFLINE") {
+            delay(500L)
             if (state.translatorInput != input) return@LaunchedEffect
-            r = Translator.translate(input, "auto", target, hints)
+            r = Translator.translate(
+                text = input,
+                from = "auto",
+                target = target,
+                hints = hints,
+                mode = translateMode,
+                onStatus = { msg -> state.translatorStatus = msg }
+            )
         }
         if (state.translatorInput == input) {
             state.translatorResult = r.getOrElse { "" }
             failed = r.isFailure
+            state.translatorStatus = ""
             state.translatorLoading = false
         }
     }
@@ -310,105 +326,205 @@ internal fun TranslatorBar(state: KeyboardState, actions: KeyboardActions, setti
         }
         return
     }
-    Row(
-        modifier = Modifier.fillMaxWidth().panelSurface(palette).padding(6.dp),
-        verticalAlignment = Alignment.Top,
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    Column(
+        modifier = Modifier.fillMaxWidth().panelSurface(palette).padding(horizontal = 8.dp, vertical = 6.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        Box(
-            Modifier.clip(CircleShape).background(palette.func).clickable { pick = true }
-                .padding(horizontal = 12.dp, vertical = 10.dp)
+        // Верхняя строка: язык, режим (Auto / Online / Offline), перевод выделенного и Undo
+        Row(
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            Text(tr("Авто") + " → $targetName", color = palette.onFunc, fontFamily = font, fontWeight = FontWeight.ExtraBold, fontSize = 12.sp, maxLines = 1)
+            Box(
+                Modifier.clip(CircleShape).background(palette.func).clickable { pick = true }
+                    .padding(horizontal = 10.dp, vertical = 6.dp)
+            ) {
+                Text(tr("Авто") + " → $targetName", color = palette.onFunc, fontFamily = font, fontWeight = FontWeight.ExtraBold, fontSize = 12.sp, maxLines = 1)
+            }
+            val nextMode = when (translateMode) {
+                "AUTO" -> "ONLINE"
+                "ONLINE" -> "OFFLINE"
+                else -> "AUTO"
+            }
+            val modeLabel = when (translateMode) {
+                "ONLINE" -> "Online"
+                "OFFLINE" -> "Offline"
+                else -> "Auto"
+            }
+            val modeIcon = when (translateMode) {
+                "ONLINE" -> Icons.Rounded.Public
+                "OFFLINE" -> Icons.Rounded.OfflinePin
+                else -> Icons.Rounded.AutoAwesome
+            }
+            Row(
+                Modifier.clip(CircleShape)
+                    .background(if (translateMode == "OFFLINE") palette.accentSoft else palette.func)
+                    .clickable {
+                        if (!isolated) KeyboardPrefs.edit(context) { putString("translate_mode", nextMode) }
+                        actions.keyTick()
+                    }
+                    .padding(horizontal = 9.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Icon(
+                    modeIcon, null,
+                    tint = if (translateMode == "OFFLINE") palette.onAccentSoft else palette.onFunc,
+                    modifier = Modifier.size(14.dp)
+                )
+                Text(
+                    modeLabel,
+                    color = if (translateMode == "OFFLINE") palette.onAccentSoft else palette.onFunc,
+                    fontFamily = font, fontWeight = FontWeight.Bold, fontSize = 11.sp, maxLines = 1
+                )
+            }
+            Row(
+                Modifier.clip(CircleShape)
+                    .background(palette.accentSoft)
+                    .clickable(enabled = !state.translateSelectionBusy) { actions.translateSelection() }
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Icon(Icons.Rounded.Translate, null, tint = palette.onAccentSoft, modifier = Modifier.size(14.dp))
+                Text(
+                    if (state.translateSelectionBusy) "…" else "Selection",
+                    color = palette.onAccentSoft, fontFamily = font, fontWeight = FontWeight.ExtraBold, fontSize = 11.sp, maxLines = 1
+                )
+            }
+            Row(
+                Modifier.clip(CircleShape)
+                    .background(if (settings.translateAutoReplace) palette.accent else palette.func)
+                    .clickable {
+                        if (!isolated) KeyboardPrefs.edit(context) { putBoolean("translate_auto_replace", !settings.translateAutoReplace) }
+                        actions.keyTick()
+                    }
+                    .padding(horizontal = 9.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Icon(
+                    Icons.Rounded.Bolt, null,
+                    tint = if (settings.translateAutoReplace) palette.onAccent else palette.onFunc,
+                    modifier = Modifier.size(13.dp)
+                )
+                Text(
+                    "1-Tap",
+                    color = if (settings.translateAutoReplace) palette.onAccent else palette.onFunc,
+                    fontFamily = font, fontWeight = FontWeight.Bold, fontSize = 11.sp, maxLines = 1
+                )
+            }
+            if (state.translateUndoAvailable) {
+                Row(
+                    Modifier.clip(CircleShape)
+                        .background(palette.func)
+                        .clickable { actions.undoTranslation() }
+                        .padding(horizontal = 9.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Icon(Icons.AutoMirrored.Rounded.Undo, null, tint = palette.accent, modifier = Modifier.size(14.dp))
+                    Text("Undo", color = palette.accent, fontFamily = font, fontWeight = FontWeight.ExtraBold, fontSize = 11.sp, maxLines = 1)
+                }
+            }
         }
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            // набранное: тап ставит курсор в любое слово — можно вернуться и исправить ранее набранное
-            val inputScroll = rememberScrollState()
-            var textLayout by remember { mutableStateOf<TextLayoutResult?>(null) }
-            val cursor = state.translatorCursor.coerceIn(0, input.length)
-            LaunchedEffect(input, cursor, textLayout) {
-                val layout = textLayout ?: return@LaunchedEffect
-                if (inputScroll.maxValue <= 0) return@LaunchedEffect
-                if (cursor >= input.length) inputScroll.scrollTo(inputScroll.maxValue)
-                else {
-                    val safeCursor = cursor.coerceIn(0, layout.layoutInput.text.length)
-                    val r = layout.getCursorRect(safeCursor)
-                    val viewport = inputScroll.viewportSize
-                    when {
-                        r.top < inputScroll.value -> inputScroll.scrollTo(r.top.toInt())
-                        viewport > 0 && r.bottom > inputScroll.value + viewport ->
-                            inputScroll.scrollTo((r.bottom - viewport).toInt())
+        // Нижняя строка: поле ввода + живой перевод + очистить/вставить
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.Top,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                val inputScroll = rememberScrollState()
+                var textLayout by remember { mutableStateOf<TextLayoutResult?>(null) }
+                val cursor = state.translatorCursor.coerceIn(0, input.length)
+                LaunchedEffect(input, cursor, textLayout) {
+                    val layout = textLayout ?: return@LaunchedEffect
+                    if (inputScroll.maxValue <= 0) return@LaunchedEffect
+                    if (cursor >= input.length) inputScroll.scrollTo(inputScroll.maxValue)
+                    else {
+                        val safeCursor = cursor.coerceIn(0, layout.layoutInput.text.length)
+                        val r = layout.getCursorRect(safeCursor)
+                        val viewport = inputScroll.viewportSize
+                        when {
+                            r.top < inputScroll.value -> inputScroll.scrollTo(r.top.toInt())
+                            viewport > 0 && r.bottom > inputScroll.value + viewport ->
+                                inputScroll.scrollTo((r.bottom - viewport).toInt())
+                        }
+                    }
+                }
+                Box(Modifier.fillMaxWidth().heightIn(max = 72.dp).verticalScroll(inputScroll)) {
+                    val empty = input.isEmpty()
+                    Text(
+                        if (empty) tr("Печатайте — переведу") else input,
+                        color = if (empty) palette.muted else palette.onLetter,
+                        fontFamily = font, fontSize = 13.sp,
+                        modifier = Modifier.fillMaxWidth()
+                            .then(
+                                if (empty) Modifier else Modifier.pointerInput(input, textLayout) {
+                                    detectTapGestures { offset ->
+                                        textLayout?.let { layout ->
+                                            actions.setTranslatorCursor(layout.getOffsetForPosition(offset))
+                                        }
+                                    }
+                                }
+                            )
+                            .drawWithContent {
+                                drawContent()
+                                val layout = textLayout
+                                if (!empty && layout != null) {
+                                    val safeCursor = cursor.coerceIn(0, layout.layoutInput.text.length)
+                                    val r = layout.getCursorRect(safeCursor)
+                                    drawRect(
+                                        color = palette.accent,
+                                        topLeft = Offset(r.left, r.top),
+                                        size = Size(1.5.dp.toPx(), r.height)
+                                    )
+                                }
+                            },
+                        onTextLayout = { textLayout = it }
+                    )
+                }
+                val result = when {
+                    input.isBlank() -> ""
+                    state.translatorStatus.isNotEmpty() -> state.translatorStatus
+                    state.translatorLoading -> tr("Перевожу…")
+                    failed -> if (translateMode == "OFFLINE") "Offline pack unavailable" else tr("Не удалось перевести — проверьте интернет")
+                    else -> state.translatorResult
+                }
+                if (result.isNotEmpty()) {
+                    Box(Modifier.fillMaxWidth().heightIn(max = 130.dp).verticalScroll(rememberScrollState())) {
+                        Text(result, color = palette.accent, fontFamily = font, fontWeight = FontWeight.Bold, fontSize = 15.sp)
                     }
                 }
             }
-            Box(Modifier.fillMaxWidth().heightIn(max = 78.dp).verticalScroll(inputScroll)) {
-                val empty = input.isEmpty()
-                Text(
-                    if (empty) tr("Печатайте — переведу") else input,
-                    color = if (empty) palette.muted else palette.onLetter,
-                    fontFamily = font, fontSize = 13.sp,
-                    modifier = Modifier.fillMaxWidth()
-                        .then(
-                            if (empty) Modifier else Modifier.pointerInput(input, textLayout) {
-                                detectTapGestures { offset ->
-                                    textLayout?.let { layout ->
-                                        actions.setTranslatorCursor(layout.getOffsetForPosition(offset))
-                                    }
-                                }
-                            }
-                        )
-                        .drawWithContent {
-                            drawContent()
-                            val layout = textLayout
-                            if (!empty && layout != null) {
-                                val safeCursor = cursor.coerceIn(0, layout.layoutInput.text.length)
-                                val r = layout.getCursorRect(safeCursor)
-                                drawRect(
-                                    color = palette.accent,
-                                    topLeft = Offset(r.left, r.top),
-                                    size = Size(1.5.dp.toPx(), r.height)
-                                )
-                            }
-                        },
-                    onTextLayout = { textLayout = it }
-                )
-            }
-            val result = when {
-                input.isBlank() -> ""
-                state.translatorLoading -> tr("Перевожу…")
-                failed -> tr("Не удалось перевести — проверьте интернет")
-                else -> state.translatorResult
-            }
-            if (result.isNotEmpty()) {
-                Box(Modifier.fillMaxWidth().heightIn(max = 150.dp).verticalScroll(rememberScrollState())) {
-                    Text(result, color = palette.accent, fontFamily = font, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+            if (input.isNotEmpty()) {
+                val canSend = !state.translatorLoading && state.translatorResult.isNotBlank()
+                Box(
+                    Modifier.size(38.dp).clip(CircleShape).clickable {
+                        state.translatorInput = ""
+                        state.translatorCursor = 0
+                        state.translatorResult = ""
+                        state.translatorStatus = ""
+                        state.translatorLoading = false
+                    },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(Icons.Rounded.Close, null, tint = palette.muted, modifier = Modifier.size(20.dp))
                 }
-            }
-        }
-        if (input.isNotEmpty()) {
-            val canSend = !state.translatorLoading && state.translatorResult.isNotBlank()
-            Box(
-                Modifier.size(40.dp).clip(CircleShape).clickable {
-                    state.translatorInput = ""
-                    state.translatorCursor = 0
-                    state.translatorResult = ""
-                    state.translatorLoading = false
-                },
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(Icons.Rounded.Close, null, tint = palette.muted, modifier = Modifier.size(20.dp))
-            }
-            Box(
-                Modifier.size(44.dp).clip(CircleShape)
-                    .background(if (canSend) palette.accent else palette.func)
-                    .clickable(enabled = canSend) { actions.insertTranslation() },
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    Icons.AutoMirrored.Rounded.Send, null,
-                    tint = if (canSend) palette.onAccent else palette.muted,
-                    modifier = Modifier.size(20.dp)
-                )
+                Box(
+                    Modifier.size(42.dp).clip(CircleShape)
+                        .background(if (canSend) palette.accent else palette.func)
+                        .clickable(enabled = canSend) { actions.insertTranslation() },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        Icons.AutoMirrored.Rounded.Send, null,
+                        tint = if (canSend) palette.onAccent else palette.muted,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
             }
         }
     }
